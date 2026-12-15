@@ -81,7 +81,8 @@ def build_record(receipt, base_policy, *, source_revision, triggering_cycle,
         raise ValueError("paid amount must be positive and finite")
     if not isinstance(receipt.get("currency"), str) or not receipt["currency"]:
         raise ValueError("currency missing")
-    if receipt.get("opportunity_class") not in base_policy.get("opportunity_classes", []):
+    opportunity_class = receipt.get("opportunity_class")
+    if opportunity_class not in base_policy.get("opportunity_classes", []):
         raise ValueError("unknown opportunity class")
     if instant(expires_at) <= instant(created_at):
         raise ValueError("expiry must follow creation")
