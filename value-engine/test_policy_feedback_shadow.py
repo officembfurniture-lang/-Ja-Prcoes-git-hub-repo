@@ -72,6 +72,19 @@ class PolicyFeedbackShadowTests(unittest.TestCase):
         self.assertIn("policy chain/base hash mismatch",
                       result["rejected_receipts"][0]["reason"])
 
+    def test_delta_cannot_boost_a_different_class_than_the_receipt(self):
+        with self.assertRaisesRegex(ValueError, "policy delta must target the receipt opportunity class"):
+            build_record(
+                receipt(), POLICY, source_revision="a" * 40,
+                triggering_cycle="cycle-290",
+                delta={"source_priority_adjustments": {"funded_task": 1}},
+                reason="mismatched class", created_at=NOW,
+                expires_at="2026-12-22T19:00:00Z")
+
+    def test_non_finite_paid_amount_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "positive and finite"):
+            candidate(receipt(amount=float("nan")))
+
     def test_replay_is_deterministic(self):
         item = candidate()
         first = replay_policy(POLICY, [item], now=LATER)
