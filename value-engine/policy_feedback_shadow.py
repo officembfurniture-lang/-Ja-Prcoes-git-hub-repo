@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from datetime import datetime
 
 
@@ -57,6 +58,10 @@ def apply_delta(policy, delta):
 
 def build_record(receipt, base_policy, *, source_revision, triggering_cycle,
                  delta, reason, created_at, expires_at):
+    if not isinstance(receipt, dict):
+        raise ValueError("receipt must be an object")
+    if not isinstance(base_policy, dict):
+        raise ValueError("base policy must be an object")
     if receipt.get("verification") != "INDEPENDENT_READBACK":
         raise ValueError("BLOCKED_NO_VERIFIED_FEEDBACK")
     if receipt.get("status") != "PAID" or receipt.get("contradictory") is not False:
@@ -71,14 +76,22 @@ def build_record(receipt, base_policy, *, source_revision, triggering_cycle,
     if (not isinstance(evidence_hash, str) or len(evidence_hash) != 64
             or any(c not in "0123456789abcdef" for c in evidence_hash)):
         raise ValueError("evidence SHA-256 missing or malformed")
-    if type(receipt.get("amount")) not in (int, float) or receipt["amount"] <= 0:
-        raise ValueError("paid amount must be positive")
+    if (type(receipt.get("amount")) not in (int, float)
+            or not math.isfinite(receipt["amount"]) or receipt["amount"] <= 0):
+        raise ValueError("paid amount must be positive and finite")
     if not isinstance(receipt.get("currency"), str) or not receipt["currency"]:
         raise ValueError("currency missing")
     if receipt.get("opportunity_class") not in base_policy.get("opportunity_classes", []):
         raise ValueError("unknown opportunity class")
     if instant(expires_at) <= instant(created_at):
         raise ValueError("expiry must follow creation")
+    changed_classes = set(delta.get("source_priority_adjustments", {}))
+    if changed_classes != {opportunity_class}:
+        raise ValueError("policy delta must target the receipt opportunity class")
+    if not isinstance(triggering_cycle, str) or not triggering_cycle:
+        raise ValueError("triggering cycle missing")
+    if not isinstance(reason, str) or not reason:
+        raise ValueError("reason missing")
     proposed = apply_delta(base_policy, delta)
     record = {
         "schema": SCHEMA, "receipt": copy.deepcopy(receipt),
@@ -115,6 +128,14 @@ def replay_policy(base_policy, records, *, now):
                 raise ValueError("receipt not independently verified")
             if receipt.get("status") != "PAID" or receipt.get("contradictory") is not False:
                 raise ValueError("receipt not a clean PAID outcome")
+            if (type(receipt.get("amount")) not in (int, float)
+                    or not math.isfinite(receipt["amount"]) or receipt["amount"] <= 0
+                    or not isinstance(receipt.get("currency"), str) or not receipt["currency"]):
+                raise ValueError("receipt amount/currency invalid")
+            if receipt.get("opportunity_class") not in current.get("opportunity_classes", []):
+                raise ValueError("receipt opportunity class invalid")
+            if set(record.get("proposed_policy_delta", {}).get("source_priority_adjustments", {})) != {receipt["opportunity_class"]}:
+                raise ValueError("policy delta does not target receipt opportunity class")
             if receipt.get("source_revision") != record.get("source_revision"):
                 raise ValueError("source revision mismatch")
             if receipt.get("evidence_locator") != record.get("evidence_locator"):
